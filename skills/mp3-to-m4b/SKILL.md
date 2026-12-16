@@ -59,12 +59,16 @@ ffmpeg. Without Python, use «Without the script» below.
      chapters: write the chapters file as lines `PART Title` (the chapter
      starts at that part, counted from 1; parts without a line continue the
      chapter before) or `PART+SECONDS Title` (it starts that many seconds
-     into the part). Use exact times only when the person gave them or the
+     into the part). The first line is for part 1. A plain list of names in
+     which every line begins with a number and a space would be read as this
+     form: write «Chapter 1», not «1 …». Use exact times only when the person gave them or the
      file names them.
    - Title and author: taken from the tags (album, artist). If they are
      missing or wrong, pass `--title "…"` and `--author "…"`. Add
      `--narrator "…"` and `--year` when known.
-   - Cover: an image named cover, folder or front in the folder, else the
+   - Other options of `build`: `--no-cover`, `--single-chapter`, `--genre`,
+     `--comment`, `--overwrite`.
+   - Cover: a .jpg or .png whose name begins with cover, folder, front or album, else the
      only or largest image there, else the art inside the files. Another
      image: `--cover FILE`. None: the book is made without a cover; say so.
 4. Build:
@@ -76,16 +80,17 @@ ffmpeg. Without Python, use «Without the script» below.
    Put the `.m4b` next to the folder (in the folder that contains it), named
    after the book: `The Happy Prince and Other Tales.m4b`. Use another place
    when the person named one. If the name is taken, add « (2)». A ten-hour
-   book takes a few minutes; wait for it.
+   book takes a few minutes; wait for it. Read every «warning» it prints: one
+   that a part «plays» another length than its header says means the file is
+   cut off (often an unfinished download) or its header is broken: tell the
+   person which one.
 5. Check:
 
    ```
    python3 /full/path/to/skills/mp3-to-m4b/scripts/m4b.py check "OUT.m4b" --parts NUMBER_OF_CHAPTERS
    ```
 
-   It must end with `ok`. Read every «warning» and «problem» line. A
-   warning that a part «plays» shorter than its header says means a file is
-   cut off (often an unfinished download): tell the person which one.
+   It must end with `ok`; each «problem» line says what is wrong.
 6. Report in three or four lines: the file and its folder, length, size,
    number of chapters, cover yes or no, and what you decided or guessed
    (order, names, title).

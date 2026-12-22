@@ -42,8 +42,10 @@ ffmpeg. Without Python, use «Without the script» below.
    files' tags, the cover it found and the sound settings. It changes
    nothing and takes no options except `--order tags`; titles, cover and
    chapters are given to `build`. A folder with nothing but subfolders of
-   audio (CD1, CD2, …) is read as one book, disc by disc. A part that has
-   chapters of its own keeps them.
+   audio (CD1, CD2, …) is read as one book, disc by disc; in place of FOLDER
+   one audio file can be given. A part that has chapters of its own keeps them
+   (the plan lists them), unless `--chapters` is passed. A warning that files
+   are left out: ask the person before building.
 3. Read the plan as an editor and fix what is wrong before building:
    - Order. Parts must follow the book: 1, 2, … 9, 10, not 1, 10, 2 (the
      script sorts numbers in names as numbers). If the file names and the
@@ -159,7 +161,7 @@ the working files; the person's folder gets nothing but the finished book.
 4. Join and encode. The parts must share one format, sample rate and channel
    count (`ffprobe -v error -show_entries stream=codec_name,sample_rate,channels
    "PART"`); if they do not, first turn each into a `.wav` of one kind in TEMP
-   (`-ar 44100 -ac 1`) and list those. (Mono 64 kbps; for stereo parts whose channels differ use
+   (`-ar 44100 -ac 1`, or `-ac 2` for real stereo) and list those. (Mono 64 kbps; for stereo parts whose channels differ use
    `-ac 2 -b:a 128k`; on macOS use `-c:a aac_at`):
 
    ```

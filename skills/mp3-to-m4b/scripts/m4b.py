@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -69,7 +70,7 @@ NUMBER = r'^\s*\d{1,4}(?![\d,])'  # «01 - Name», but not «20,000 Leagues»
 
 
 def clean_title(s, numbered):
-    """NUMBERED: every title begins with a number, so it is the track's; else only one set off by a mark
+    """NUMBERED: most titles begin with a number, so it is the track's; else only one set off by a mark
     is cut («01 - Name»), and «12 Angry Men» keeps its own."""
     s = re.sub(r'[_]+', ' ', s)
     s = re.sub(NUMBER + (r'\s*[-.:)]?\s*' if numbered else r'\s*[-.:)]\s+'), '', s)
@@ -123,17 +124,23 @@ def audio_files(folder):
         warn.append('%d audio files in subfolders are left out: %s' % (len(deep), ', '.join(
             sorted({os.path.dirname(n) for n in deep}, key=natkey)[:5])))
     names = top or deep  # CD1, CD2, ... with nothing beside them: the discs in order
+    homes = sorted({os.path.dirname(n) for n in names}, key=natkey)
+    if len(homes) > 1 and not all(re.search(r'\d', os.path.basename(h)) for h in homes):
+        die('several folders that do not look like the discs of one book: %s; give the folder of one book' % ', '.join(homes[:6]))
     whole = [n for n in names if n.lower().endswith('.m4b')]
-    if whole and len(whole) < len(names):
+    if 0 < len(whole) <= len(names) - len(whole):
         warn.append('left out as a finished book, not a part: ' + ', '.join(whole))
         names = [n for n in names if n not in whole]
     return names, warn
 
 
 def scan(folder, order):
-    if not os.path.isdir(folder):
-        die('not a folder: ' + folder)
-    names, warn = audio_files(folder)
+    if os.path.isfile(folder):  # one long file
+        folder, names, warn = os.path.dirname(os.path.abspath(folder)), [os.path.basename(folder)], []
+    elif os.path.isdir(folder):
+        names, warn = audio_files(folder)
+    else:
+        die('no such folder or file: ' + folder)
     if not names:
         die('no audio files in ' + folder + ' (looked for ' + ' '.join(AUDIO) + ')')
     parts = []
@@ -169,10 +176,13 @@ def scan(folder, order):
 
 def default_titles(parts):
     tt = [p['tags'].get('title', '').strip() for p in parts]
-    if not all(tt) or len(set(tt)) < len(tt):
+    tagged = all(tt) and len(set(tt)) == len(tt)
+    if not tagged:
         tt = [os.path.splitext(os.path.basename(p['name']))[0].replace('_', ' ') for p in parts]
-    numbered = all(re.match(NUMBER, t) for t in tt)
-    titles = [clean_title(t, numbered) or t for t in tt]
+    tt = [t[:-len(x)] if (x := next((x for x in AUDIO if t.lower().endswith(x)), None)) else t for t in tt]
+    n = sum(bool(re.match(NUMBER, t)) for t in tt)
+    numbered = n > 1 and n * 2 >= len(tt)  # one title that begins with a number keeps it
+    titles = [clean_title(t, numbered) or (t if tagged else '') for t in tt]  # «01.mp3» has no name: Chapter 1
     titles = strip_common(titles)
     if len(set(titles)) < len(titles) or not all(titles):
         titles = ['Chapter %d' % (i + 1) for i in range(len(parts))]
@@ -215,10 +225,13 @@ def read_chapters(path, parts):
 
 
 def find_cover(folder, parts):
-    imgs = [n for n in os.listdir(folder) if n.lower().endswith(('.jpg', '.jpeg', '.png')) and not n.startswith('.')]
+    # beside the parts, in the discs' folders too; around a single file named by itself the pictures are somebody else's
+    homes = [] if os.path.isfile(folder) else ['.'] + sorted({os.path.dirname(p['name']) for p in parts} - {''}, key=natkey)
+    imgs = [os.path.normpath(os.path.join(h, n)) for h in homes for n in sorted(os.listdir(os.path.join(folder, h)))
+            if n.lower().endswith(('.jpg', '.jpeg', '.png')) and not n.startswith('.')]
     for key in COVERS:
-        for n in sorted(imgs):
-            if n.lower().startswith(key):
+        for n in imgs:
+            if os.path.basename(n).lower().startswith(key):
                 return os.path.join(folder, n)
     if len(imgs) == 1:
         return os.path.join(folder, imgs[0])
@@ -238,8 +251,9 @@ def settings(parts, mono_check=True):
     fake = False
     if ch == 2 and mono_check:
         # spread over the book: the first parts can be plain speech and a later one real stereo
-        some = [parts[round(i * (len(parts) - 1) / 5)] for i in range(6)] if len(parts) > 6 else parts
-        fake = all(side_is_silent(p['file'], p['channels']) for p in some if p['channels'] == 2)
+        two = [p for p in parts if p['channels'] == 2]
+        some = [two[round(i * (len(two) - 1) / 5)] for i in range(6)] if len(two) > 6 else two
+        fake = all(side_is_silent(p['file'], p['channels']) for p in some)
         if fake:
             ch = 1
     ch = min(ch, 2)
@@ -272,6 +286,8 @@ def cmd_plan(a):
         inner = len(p['inner_chapters'])
         extra = '  [its own %d chapters are kept]' % inner if inner > 1 else ''
         print('%3d  %s  %-40s <- %s%s' % (i, hms(p['seconds']), t[:40], p['name'], extra))
+        for off, name in p['inner_chapters'] if inner > 1 else []:
+            print('          %s  %s' % (hms(off), name or '(no name)'))
     t0 = parts[0]['tags']
     print('book title (album tag): {!r}, author (artist tag): {!r}'.format(t0.get('album', ''), t0.get('album_artist') or t0.get('artist', '')))
     print('cover: %s' % (find_cover(a.folder, parts) or 'none found'))
@@ -302,7 +318,7 @@ def cmd_build(a):
         chaps = [(0, 0.0, a.title or 'Chapter 1')]
     else:
         chaps = default_chapters(parts)
-    for k, off, t in chaps:
+    for k, off, t in chaps if a.chapters else []:
         if parts[k]['seconds'] and off > parts[k]['seconds'] * 1.02 + 2:  # said now, not after the encoding
             die('chapter "%s": %.1f s is past the end of part %d' % (t, off, k + 1))
     t0 = parts[0]['tags']
@@ -314,7 +330,7 @@ def cmd_build(a):
     enc = encoder()
     if not os.path.isdir(os.path.dirname(out)):
         die('no such folder: ' + os.path.dirname(out))
-    work = tempfile.mkdtemp(prefix='.m4b-', dir=os.path.dirname(out))
+    work = tempfile.mkdtemp(prefix='m4b-work-', dir=os.path.dirname(out))
     try:
         cimg = None
         if cover:  # before the encoding: a wrong image is found in a second, not after minutes
@@ -361,7 +377,10 @@ def cmd_build(a):
         total //= 2 * ch  # samples
         marks = []
         for k, off, t in chaps:
-            if off and k + 1 < len(parts) and off * rate >= starts[k + 1] - starts[k]:
+            if off and off * rate >= (starts[k + 1] if k + 1 < len(parts) else total) - starts[k]:
+                if not a.chapters:  # the part's own list goes further than its sound: a cut-off file, warned of above
+                    warn.append('chapter "%s" is left out: part %d ends before it' % (t, k + 1))
+                    continue
                 die('chapter "%s": %.1f s is past the end of part %d' % (t, off, k + 1))
             marks.append((starts[k] + round(off * rate), t))
         if [m for m, _ in marks] != sorted(m for m, _ in marks):
@@ -458,13 +477,15 @@ def cmd_pauses(a):
     need_tools()
     length = float(probe(a.file)['format'].get('duration', 0))
     r = subprocess.run(['ffmpeg', '-v', 'info', '-nostats', '-i', a.file, '-map', '0:a:0', '-af',  # nosec B603 B607
-                        'silencedetect=noise=-38dB:d=%s' % a.min, '-f', 'null', '-'],
+                        'silencedetect=noise=%gdB:d=%s' % (a.noise, a.min), '-f', 'null', '-'],
                        capture_output=True, encoding='utf-8', errors='replace', check=False)
     if r.returncode:
         die('ffmpeg could not read ' + a.file, 4)
     found = [(float(e), float(d)) for e, d in re.findall(r'silence_end: ([\d.]+) \| silence_duration: ([\d.]+)', r.stderr)]
     found = [(e, d) for e, d in found if d < e and e < length - 5]  # not the silence before the first word or after the last
     print('%d pauses of %s s and longer; the sound goes on at:' % (len(found), a.min))
+    if not found:
+        print('  none; with a noisy recording try --noise -30, else a smaller --min')
     for e, d in found:
         print('  %s  1+%.1f  after %.1f s of silence' % (hms(e), max(0, e - 0.5), d))
 
@@ -502,9 +523,11 @@ def main():
     s = sub.add_parser('pauses', help='list long silences in one file, where chapters may begin')
     s.add_argument('file')
     s.add_argument('--min', type=float, default=2.0, help='shortest silence to list, seconds (default 2)')
+    s.add_argument('--noise', type=float, default=-38, help='what still counts as silence, dB (default -38)')
     a = ap.parse_args()
     {'plan': cmd_plan, 'build': cmd_build, 'check': cmd_check, 'pauses': cmd_pauses}[a.cmd](a)
 
 
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # stopped by a time limit: the work folder still goes
     main()

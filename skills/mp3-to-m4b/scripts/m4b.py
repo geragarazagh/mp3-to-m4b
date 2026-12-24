@@ -47,7 +47,7 @@ def natkey(s):
 
 def probe(path):
     r = subprocess.run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams',  # nosec B603 B607
-                        '-show_chapters', path], capture_output=True, encoding='utf-8', errors='replace', check=False)
+                        '-show_chapters', os.path.abspath(path)], capture_output=True, encoding='utf-8', errors='replace', check=False)
     if r.returncode:
         die('ffprobe cannot read ' + path + ': ' + r.stderr.strip()[:200])
     return json.loads(r.stdout)
@@ -135,8 +135,9 @@ def audio_files(folder):
 
 
 def scan(folder, order):
+    folder = os.path.abspath(folder)  # ffmpeg reads a bare «Dune: One/01.mp3» as a protocol
     if os.path.isfile(folder):  # one long file
-        folder, names, warn = os.path.dirname(os.path.abspath(folder)), [os.path.basename(folder)], []
+        folder, names, warn = os.path.dirname(folder), [os.path.basename(folder)], []
     elif os.path.isdir(folder):
         names, warn = audio_files(folder)
     else:
@@ -271,6 +272,9 @@ def encoder():
     return 'aac'
 
 
+MANY = 'more than 255 chapters: some players show only the first 255; short parts can be joined with --chapters'
+
+
 def hms(s):
     return '%d:%02d:%02d' % (s // 3600, s % 3600 // 60, s % 60)
 
@@ -285,7 +289,7 @@ def cmd_plan(a):
     for i, (p, t) in enumerate(zip(parts, titles), 1):
         inner = len(p['inner_chapters'])
         extra = '  [its own %d chapters are kept]' % inner if inner > 1 else ''
-        print('%3d  %s  %-40s <- %s%s' % (i, hms(p['seconds']), t[:40], p['name'], extra))
+        print('%3d  %s  %-40s <- %s%s' % (i, hms(p['seconds']), t, p['name'], extra))
         for off, name in p['inner_chapters'] if inner > 1 else []:
             print('          %s  %s' % (hms(off), name or '(no name)'))
     t0 = parts[0]['tags']
@@ -293,6 +297,8 @@ def cmd_plan(a):
     print('cover: %s' % (find_cover(a.folder, parts) or 'none found'))
     print('audio out: AAC %d kbps, %d Hz, %s%s, encoder %s' % (kbps, rate, 'mono' if ch == 1 else 'stereo',
           ' (the stereo is the same in both channels)' if fake else '', encoder()))
+    if len(default_chapters(parts)) > 255:
+        warn.append(MANY)
     for w in warn:
         print('warning: ' + w)
 
@@ -305,11 +311,14 @@ def cmd_build(a):
     if os.path.exists(out) and not a.overwrite:
         die(out + ' exists; choose another name or pass --overwrite')
     parts, warn = scan(a.folder, a.order)
+    if any(os.path.exists(out) and os.path.samefile(out, p['file']) for p in parts):  # --overwrite is for an older result
+        die(out + ' is one of the parts; the original is never written over, choose another name')
     for w in warn:
         print('warning: ' + w)
     rate, ch, kbps, _ = settings(parts, mono_check=a.channels is None)
     if a.channels:
         ch = a.channels
+        kbps = min(kbps, 64 * ch)
     if a.bitrate:
         kbps = a.bitrate
     if a.chapters:
@@ -460,10 +469,10 @@ def cmd_check(a):
                    '(rebuild with -movie_timescale 1000, or without the cover)')
     if a.parts and len(ch) != a.parts:
         bad.append('%d chapters, expected %d' % (len(ch), a.parts))
-    if len(ch) > 255:
-        bad.append('more than 255 chapters: some players read only 255')
     if not a.file.lower().endswith('.m4b'):
         bad.append('the name does not end in .m4b')
+    if len(ch) > 255:
+        print('note: ' + MANY)
     for k, name in (('title', 'title'), ('artist', 'author')):
         if not t.get(k):
             print('note: no %s in the file; players will show none' % name)
@@ -476,7 +485,7 @@ def cmd_check(a):
 def cmd_pauses(a):
     need_tools()
     length = float(probe(a.file)['format'].get('duration', 0))
-    r = subprocess.run(['ffmpeg', '-v', 'info', '-nostats', '-i', a.file, '-map', '0:a:0', '-af',  # nosec B603 B607
+    r = subprocess.run(['ffmpeg', '-v', 'info', '-nostats', '-i', os.path.abspath(a.file), '-map', '0:a:0', '-af',  # nosec B603 B607
                         'silencedetect=noise=%gdB:d=%s' % (a.noise, a.min), '-f', 'null', '-'],
                        capture_output=True, encoding='utf-8', errors='replace', check=False)
     if r.returncode:

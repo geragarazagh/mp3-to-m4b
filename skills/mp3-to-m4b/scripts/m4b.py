@@ -226,6 +226,7 @@ def read_chapters(path, parts):
 
 
 def find_cover(folder, parts):
+    folder = os.path.abspath(folder)
     # beside the parts, in the discs' folders too; around a single file named by itself the pictures are somebody else's
     homes = [] if os.path.isfile(folder) else ['.'] + sorted({os.path.dirname(p['name']) for p in parts} - {''}, key=natkey)
     imgs = [os.path.normpath(os.path.join(h, n)) for h in homes for n in sorted(os.listdir(os.path.join(folder, h)))
@@ -330,6 +331,8 @@ def cmd_build(a):
     for k, off, t in chaps if a.chapters else []:
         if parts[k]['seconds'] and off > parts[k]['seconds'] * 1.02 + 2:  # said now, not after the encoding
             die('chapter "%s": %.1f s is past the end of part %d' % (t, off, k + 1))
+    if len(chaps) > 255:
+        warn.append(MANY)
     t0 = parts[0]['tags']
     a.title = a.title or t0.get('album') or None
     a.author = a.author or t0.get('album_artist') or t0.get('artist') or None

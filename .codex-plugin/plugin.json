@@ -1,6 +1,6 @@
 {
   "name": "mp3-to-m4b",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Joins mp3 parts into one .m4b audiobook with chapters and cover.",
   "author": {
     "name": "Herman Harazha",

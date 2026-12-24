@@ -543,6 +543,7 @@ def main():
 
 if __name__ == '__main__':
     for name in ('SIGTERM', 'SIGHUP'):  # stopped by a time limit or a closed session: the work folder still goes
-        if hasattr(signal, name):       # Windows has no SIGHUP
+        # Windows has no SIGHUP; under nohup it is ignored, and the run is to outlive its terminal
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:
             signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     main()

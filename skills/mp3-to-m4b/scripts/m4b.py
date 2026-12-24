@@ -273,7 +273,7 @@ def encoder():
     return 'aac'
 
 
-MANY = 'more than 255 chapters: some players show only the first 255; short parts can be joined with --chapters'
+MANY = 'more than 255 chapters: some players show only the first 255; a list with fewer lines (--chapters) joins short parts'
 
 
 def hms(s):
@@ -333,10 +333,11 @@ def cmd_build(a):
             die('chapter "%s": %.1f s is past the end of part %d' % (t, off, k + 1))
     if len(chaps) > 255:
         warn.append(MANY)
+        print('warning: ' + MANY)
     t0 = parts[0]['tags']
     a.title = a.title or t0.get('album') or None
     a.author = a.author or t0.get('album_artist') or t0.get('artist') or None
-    cover = a.cover or find_cover(a.folder, parts)
+    cover = os.path.abspath(a.cover) if a.cover else find_cover(a.folder, parts)
     if a.no_cover:
         cover = None
     enc = encoder()

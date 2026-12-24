@@ -542,5 +542,7 @@ def main():
 
 
 if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # stopped by a time limit: the work folder still goes
+    for name in ('SIGTERM', 'SIGHUP'):  # stopped by a time limit or a closed session: the work folder still goes
+        if hasattr(signal, name):       # Windows has no SIGHUP
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     main()

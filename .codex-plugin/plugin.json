@@ -7,6 +7,7 @@
     "url": "https://geragaraza.com"
   },
   "homepage": "https://github.com/geragarazagh/mp3-to-m4b",
+  "repository": "https://github.com/geragarazagh/mp3-to-m4b",
   "license": "MIT",
   "skills": "./skills/",
   "interface": {

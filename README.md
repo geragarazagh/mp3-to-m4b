@@ -2,7 +2,7 @@
 
 # MP3 to M4B
 
-Joins mp3 parts into one .m4b audiobook with chapters and cover.
+Joins mp3 parts into one .m4b with chapters and cover.
 
 ## Install
 

@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/icon-github-dark.png"><img src="assets/icon-github.png" width="128" alt="mp3-to-m4b icon: a play sign inside a ring cut where each chapter ends"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/icon-github-dark.png"><img src="assets/icon-github.png" width="128" alt="mp3-to-m4b icon: a record half out of a book, as out of its sleeve"></picture>
 
 # MP3 to M4B
 
